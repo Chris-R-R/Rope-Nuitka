@@ -1,5 +1,6 @@
 <img width="2343" height="1375" alt="Screenshot 2026-07-11 132434" src="https://github.com/user-attachments/assets/abb3cfe1-9ec6-4ce5-b8fe-8c9de7a45294" />
 
+This fork of Rope repackages Rope with Nuitka to create a simpler experience, aimed at non-developers who just want to download and use Rope without the hassle of installing Python and other dependancies.
 Rope implements the insightface inswapper_128 model with a helpful GUI.
 ### [Discord](https://discord.gg/EcdVAFJzqp)
 
