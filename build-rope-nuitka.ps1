@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Replicates the full Rope -> Nuitka standalone -> Inno Setup installer
+    Replicates the full Rope -> Nuitka standalone
     pipeline, end to end, on Windows.
 
 .DESCRIPTION
@@ -22,20 +22,9 @@
       6.  Download the Bronze "Models" release (models.zip, ~1.5 GB),
           verify SHA-256, extract into Rope.dist\models
       7.  Generate a multi-size rope.ico from rope/media/rope.png
-      8.  Write default_data.json (models_folder placeholder template)
-      9.  Write Rope-Nuitka.iss (Inno Setup script)
-     10.  Locate or install Inno Setup (winget: JRSoftware.InnoSetup)
-     11.  Compile the installer (Rope-Nuitka.exe + data .bin disks)
-     12.  Silent test install, verify data.json/models, launch smoke test
-
-    The installer writes data.json at install time with the ABSOLUTE path
-    of the chosen install directory + \models, so models are found
-    automatically on first run no matter where the user installs.
 
 .EXAMPLE
     .\build-rope-nuitka.ps1
-    .\build-rope-nuitka.ps1 -WorkDir D\rope-out -SkipInstallTest
-    .\build-rope-nuitka.ps1 -Force   # redo Nuitka build + installer compile
 
 .NOTES
     First run takes roughly 45-75 minutes (large downloads, LTO compile,
@@ -164,7 +153,7 @@ if (-not (Test-Path $venvPy)) {
 & $venvPy -m pip install --upgrade pip
 # requirements.lock.txt pins everything (torch==2.11.0+cu128 etc.) and
 # carries its own --extra-index-url for the PyTorch CUDA wheels.
-& $venvPy -m pip install -r (Join-Path $WorkDir 'requirements.lock.txt') imageio-ffmpeg nuitka
+& $venvPy -m pip install -r (Join-Path $WorkDir 'requirements.lock.txt') imageio-ffmpeg nuitka==4.4.4
 Assert-True (Test-Path (Join-Path $WorkDir 'venv\Lib\site-packages\torch')) 'torch install failed.'
 Assert-True (Test-Path (Join-Path $WorkDir 'venv\Lib\site-packages\nuitka')) 'nuitka install failed.'
 Write-Host 'Dependencies installed (torch cu128 ~2.8 GB download on first run).'
@@ -192,9 +181,10 @@ if ((Test-Path (Join-Path $dist 'Rope.exe')) -and -not $Force) {
             --include-data-dir=rope\media=rope/media `
             --include-data-files=rope\qt\rope.qss=rope/qt/rope.qss `
             --include-data-dir=venv\Lib\site-packages\imageio_ffmpeg=imageio_ffmpeg `
-            --python-flag=no_docstrings,-O `
             --lto=yes `
-            --windows-console-mode=attach
+            --force-stdout-spec="{TEMP}\rope_{PID}.out.txt" `
+            --force-stderr-spec="{TEMP}\rope_{PID}.err.txt" `
+            --windows-console-mode=disable
         Assert-True ($LASTEXITCODE -eq 0) "Nuitka build failed (exit $LASTEXITCODE)."
     } finally { Pop-Location }
 }
@@ -329,221 +319,4 @@ $icoPath = Join-Path $WorkDir 'rope.ico'
 [System.IO.File]::WriteAllBytes($icoPath, $out.ToArray())
 Write-Host ("rope.ico: {0} KB, {1} entries" -f [math]::Round((Get-Item $icoPath).Length / 1KB, 1), $images.Count)
 Write-StageDone
-
-# ---------------------------------------------------------------------
-Write-Stage "[8/$TotalStages] Write default_data.json template"
-# ---------------------------------------------------------------------
-$defaultData = @'
-{
-  "source videos": null,
-  "source faces": null,
-  "saved videos": null,
-  "merged_embeddings_file": null,
-  "models_folder": "@@INSTALLDIR@@\\models",
-  "dock_win_geom": [1600, 950, 100, 80],
-  "splitter_main_sizes": [340, 880, 380],
-  "splitter_left_sizes": [500, 400],
-  "splitter_center_sizes": [700, 180],
-  "params_collapsed": {},
-  "model_backends": {}
-}
-'@
-[System.IO.File]::WriteAllText((Join-Path $WorkDir 'default_data.json'), $defaultData)
-Write-Host 'default_data.json written (placeholder @@INSTALLDIR@@ is rewritten by the installer).'
-Write-StageDone
-
-# ---------------------------------------------------------------------
-Write-Stage "[9/$TotalStages] Write Rope-Nuitka.iss"
-# ---------------------------------------------------------------------
-$issContent = @'
-; ===================================================================
-; Rope-Nuitka — Inno Setup installer for the Nuitka standalone build
-; of Hillobar/Rope (Rope-Bronze).
-;
-; Installs the full Rope.dist layout (exe + runtime DLLs + models) and
-; writes a default data.json whose "models_folder" points at the chosen
-; install directory, so models are found automatically on first run.
-; ===================================================================
-
-#define AppName "Rope-Nuitka"
-#define AppVersion "1.0.0"
-
-[Setup]
-AppId={{B7E4C2A1-9D3F-4E8B-A6C5-1F2D8E9B0A73}
-AppName={#AppName}
-AppVersion={#AppVersion}
-AppVerName={#AppName} {#AppVersion}
-AppPublisher=Hillobar/Rope - Nuitka standalone build
-DefaultDirName={autopf}\Rope-Nuitka
-DefaultGroupName={#AppName}
-OutputDir=.
-OutputBaseFilename=Rope-Nuitka
-SetupIconFile=rope.ico
-UninstallDisplayIcon={app}\Rope.exe
-Compression=lzma2
-SolidCompression=yes
-DiskSpanning=yes
-WizardStyle=modern
-PrivilegesRequired=admin
-ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0
-ShowLanguageDialog=no
-
-[Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
-
-[Files]
-; Everything from the standalone distribution: Rope.exe, runtime DLLs,
-; PySide6/torch/ONNX Runtime/TensorRT folders, bundled ffmpeg, and the
-; models folder (12 ONNX weights, ~1.6 GB).
-Source: "Rope.dist\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion createallsubdirs
-; Template settings file; rewritten with the absolute models path in [Code].
-Source: "default_data.json"; DestDir: "{app}"; DestName: "data.json"; Flags: ignoreversion
-
-[Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\Rope.exe"; WorkingDir: "{app}"
-Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
-Name: "{userdesktop}\{#AppName}"; Filename: "{app}\Rope.exe"; WorkingDir: "{app}"; Tasks: desktopicon
-
-[Run]
-Filename: "{app}\Rope.exe"; WorkingDir: "{app}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
-
-[Code]
-procedure CurStepChanged(CurStep: TSetupStep);
-var
-  DataPath: String;
-  AppDirEsc: String;
-  Lines: TArrayOfString;
-  ResultCode: Integer;
-begin
-  if CurStep <> ssPostInstall then
-    Exit;
-
-  DataPath := ExpandConstant('{app}\data.json');
-
-  { Escape backslashes for JSON embedding, e.g. C:\Program Files\... }
-  AppDirEsc := ExpandConstant('{app}');
-  StringChangeEx(AppDirEsc, '\', '\\', False);
-
-  { Schema matches rope/qt/settings.py Settings.load()/save(). }
-  SetArrayLength(Lines, 13);
-  Lines[0]  := '{';
-  Lines[1]  := '  "source videos": null,';
-  Lines[2]  := '  "source faces": null,';
-  Lines[3]  := '  "saved videos": null,';
-  Lines[4]  := '  "merged_embeddings_file": null,';
-  Lines[5]  := '  "models_folder": "' + AppDirEsc + '\\models",';
-  Lines[6]  := '  "dock_win_geom": [1600, 950, 100, 80],';
-  Lines[7]  := '  "splitter_main_sizes": [340, 880, 380],';
-  Lines[8]  := '  "splitter_left_sizes": [500, 400],';
-  Lines[9]  := '  "splitter_center_sizes": [700, 180],';
-  Lines[10] := '  "params_collapsed": {},';
-  Lines[11] := '  "model_backends": {}';
-  Lines[12] := '}';
-
-  if not SaveStringsToUTF8FileWithoutBOM(DataPath, Lines, False) then
-    MsgBox('Could not write ' + DataPath, mbError, MB_OK);
-
-  { Let a non-admin user write data.json (and future settings) in the install directory: grant the Users group modify with inheritance. }
-  if not Exec(ExpandConstant('{sys}\icacls.exe'),
-              '"' + ExpandConstant('{app}') + '" /grant *S-1-5-32-545:(OI)(CI)(M)',
-              '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    ResultCode := ResultCode; { ignore failures; defaults still work }
-end;
-'@
-[System.IO.File]::WriteAllText((Join-Path $WorkDir 'Rope-Nuitka.iss'), $issContent)
-Write-Host 'Rope-Nuitka.iss written.'
-Write-StageDone
-
-# ---------------------------------------------------------------------
-Write-Stage "[10/$TotalStages] Locate or install Inno Setup"
-# ---------------------------------------------------------------------
-$isccCandidates = @(
-    'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
-    'C:\Program Files\Inno Setup 6\ISCC.exe',
-    (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
-)
-$iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $iscc) {
-    Write-Host 'Inno Setup not found - installing via winget...'
-    winget install --id JRSoftware.InnoSetup -e --accept-source-agreements --accept-package-agreements | Out-Null
-    $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-}
-Assert-True $iscc 'ISCC.exe not found after install attempt.'
-Write-Host "ISCC: $iscc"
-Write-StageDone
-
-# ---------------------------------------------------------------------
-Write-Stage "[11/$TotalStages] Compile installer"
-# ---------------------------------------------------------------------
-$installerExe = Join-Path $WorkDir 'Rope-Nuitka.exe'
-if ((Test-Path $installerExe) -and -not $Force) {
-    Write-Host 'Installer already present - skipping compile (use -Force to redo).'
-} else {
-    Push-Location $WorkDir
-    try {
-        & $iscc (Join-Path $WorkDir 'Rope-Nuitka.iss')
-        Assert-True ($LASTEXITCODE -eq 0) "ISCC failed (exit $LASTEXITCODE)."
-    } finally { Pop-Location }
-}
-Assert-True (Test-Path $installerExe) 'Rope-Nuitka.exe not produced.'
-$bins = Get-ChildItem $WorkDir -Filter 'Rope-Nuitka-*.bin' | Sort-Object Name
-Write-Host ("Installer files: Rope-Nuitka.exe + {0} data disks, {1} GB total" -f $bins.Count,
-           ([math]::Round(((Get-Item $installerExe).Length + ($bins | Measure-Object Length -Sum).Sum) / 1GB, 2)))
-Write-StageDone
-
-# ---------------------------------------------------------------------
-Write-Stage "[12/$TotalStages] Silent test install + launch check"
-# ---------------------------------------------------------------------
-if ($SkipInstallTest) {
-    Write-Host 'Skipped (-SkipInstallTest).'
-} else {
-    $test = Join-Path $WorkDir 'TestInstall'
-    if (Test-Path $test) { Remove-Item $test -Recurse -Force }
-
-    # PrivilegesRequired=admin: a UAC prompt may appear if the shell is
-    # not elevated. That is expected.
-    $p = Start-Process -FilePath $installerExe -PassThru -Wait -ArgumentList @(
-        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$test"
-    )
-    Assert-True ($p.ExitCode -eq 0) "Installer exited with code $($p.ExitCode)."
-    Write-Host 'Install finished (exit 0).'
-
-    $djPath = Join-Path $test 'data.json'
-    Assert-True (Test-Path $djPath) 'data.json not written by installer.'
-    $dj = Get-Content $djPath -Raw
-    $testEsc = $test.Replace('\', '\\')
-    Assert-True ($dj.Contains($testEsc)) 'data.json models_folder does not point at the install dir.'
-    Write-Host 'data.json:'
-    Write-Host ($dj.Trim())
-
-    Assert-True (Test-Path (Join-Path $test 'Rope.exe')) 'Rope.exe missing from install.'
-    $installedModels = Get-ChildItem (Join-Path $test 'models') -Filter '*.onnx'
-    Assert-True ($installedModels.Count -eq 12) "Expected 12 models, found $($installedModels.Count)."
-    Write-Host ("Installed: {0} files, {1} GB" -f (Get-ChildItem $test -Recurse -File).Count, (Get-DirSizeGB $test))
-
-    # Stop any stale instances from previous runs, then launch.
-    Get-Process Rope -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Seconds 2
-    $app = Start-Process -FilePath (Join-Path $test 'Rope.exe') -WorkingDirectory $test -PassThru
-    Start-Sleep -Seconds 30
-    $alive = Get-Process -Id $app.Id -ErrorAction SilentlyContinue
-    Assert-True $alive 'Rope.exe exited during launch test.'
-    Write-Host ("App running: PID {0}, window '{1}', working set {2} MB" -f `
-        $alive.Id, $alive.MainWindowTitle, [math]::Round($alive.WorkingSet64 / 1MB, 0))
-}
-Write-StageDone
-
-# ---------------------------------------------------------------------
-Write-Host ''
-Write-Host '=== SUMMARY ===' -ForegroundColor Green
-Write-Host ("Work dir        : {0}" -f $WorkDir)
-Write-Host ("Distribution    : {0}  ({1} GB)" -f $dist, (Get-DirSizeGB $dist))
-Write-Host ("Installer       : {0} (+ {1} .bin disks)" -f $installerExe, $bins.Count)
-if (-not $SkipInstallTest) {
-    Write-Host ("Test install    : {0}" -f $test)
-}
-Write-Host ''
-Write-Host 'To deploy: copy Rope-Nuitka.exe + the .bin files to any Windows'
-Write-Host 'machine (NVIDIA driver >= 570.65), run the installer, done.'
 Write-Host ('Total script time: {0}m {1}s' -f [math]::Floor($script:Stopwatch.Elapsed.TotalMinutes), $script:Stopwatch.Elapsed.Seconds)
