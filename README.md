@@ -1,21 +1,13 @@
 <img width="2343" height="1375" alt="Screenshot 2026-07-11 132434" src="https://github.com/user-attachments/assets/abb3cfe1-9ec6-4ce5-b8fe-8c9de7a45294" />
 
 This fork of Rope repackages Rope with Nuitka to create a simpler experience, aimed at non-developer windows users who just want to download and use Rope without the hassle of installing Python and other dependencies.
-Everything is included in the zip file. The file build-rope-nuitka.ps1 is a script for building the Nuitka version, along with an installer. 
-
-To generate the standalone build you just need the build-rope-nuitka.ps1 file.
+Everything is included in the zip file. The file build-rope-nuitka.ps1 is a script for building the Nuitka version.
 
 To run the script, open a command prompt and type **powershell.exe -ExecutionPolicy Bypass -File build-rope-nuitka.ps1**
 
-The script will download the code from Hillobar's Rope repo, download everything that is needed and build Rope.exe
+The script will download the code from Hillobar's Rope repo, patch a couple of files, and download everything that is needed and run Nuitka to build the standalone Rope.exe
 
-I will be providing zip files of everything needed to run.
-
-### Known issues 
- - When video is exported via ffmpeg, a console window appears
- - The settings tab is invisible (it is just to the right of "Parameters", and appears when you click there)
-
-At this point I just wanted to make a standalone version of Rope so I haven't made any changes to the actual source code but I might do so in the future to fix the issues mentioned above, and anything else that might annoy me enough.
+Under releases I will be providing zip files of everything needed to run. Due to the GitHub 2GB file limitation I have had to create a multipart zip (4 parts).
 
 The text below is Hillobar's original README text.
 
