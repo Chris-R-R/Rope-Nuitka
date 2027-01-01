@@ -139,6 +139,9 @@ if (-not (Test-Path (Join-Path $WorkDir 'Rope.py'))) {
 } else {
     Write-Host 'Repo files already present - reusing.'
 }
+Write-Host 'Patching source code (2 files)'
+Copy-Item -Force -Path rope.qss -Destination $WorkDir\rope\qt
+Copy-Item -Force -Path VideoManager.py -Destination $WorkDir\rope
 Assert-True (Test-Path (Join-Path $WorkDir 'requirements.lock.txt')) 'requirements.lock.txt missing.'
 Write-StageDone
 
